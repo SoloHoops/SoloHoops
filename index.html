@@ -32,8 +32,11 @@ button:disabled{opacity:.45;cursor:not-allowed}button:focus-visible{outline:3px 
 dialog input{width:100%;padding:9px;border:1px solid var(--line);border-radius:6px;background:var(--bg);color:var(--ink)}.btns{display:flex;gap:8px}.btns button{margin-top:14px;padding:10px}
 .vw{position:relative}.vw video{width:100%;display:block;border-radius:6px;background:#000}.vw canvas{position:absolute;inset:0;width:100%;height:100%;pointer-events:none}
 .jump{display:flex;gap:8px;flex-wrap:wrap;margin-top:10px}.row2{display:flex;justify-content:space-between;padding:5px 0;border-top:1px solid var(--line);font-size:14px}.fix{border-top:1px solid var(--line);padding:10px 0}
+.tiles2{display:grid;grid-template-columns:repeat(4,1fr);gap:10px;margin:12px 0}.tiles2 div{border:1px solid var(--line);border-radius:8px;padding:10px;text-align:center}
+.tiles2 b{display:block;font-size:24px}.hscroll{max-height:240px;overflow:auto}dialog.wide{max-width:720px}dialog svg{width:100%;height:auto}
+@media(max-width:520px){.tiles2{grid-template-columns:repeat(2,1fr)}}
 </style></head><body>
-<header class="hd"><div><h1>Solo Hoops</h1><p>Upload a side-view video (up to 5 minutes). Videos stay on your device; only scores are sent to save your history and, through Google Gemini, for AI coaching.</p></div><div id="acct"></div></header>
+<header class="hd"><div><h1>Solo Hoops</h1><p>Upload a side-view video (up to 5 minutes). Create an account to save videos and data.</p></div><div id="acct"></div></header>
 <div class="wrap">
 <section class="panel">
  <label class="drop"><input id="file" type="file" accept="video/*" hidden><b id="fname">Choose a video</b><span id="fhint">or drop it here. Whole body in frame, filmed from the side.</span></label>
@@ -44,9 +47,10 @@ dialog input{width:100%;padding:9px;border:1px solid var(--line);border-radius:6
 </section>
 <section id="out"><div class="empty"><h2>Your grade will show up here</h2>Pick a video, then press Grade my shot. A 10-second clip takes about a minute; a 5-minute video can take several.</div></section>
 </div>
-<dialog id="dlg"><form method="dialog" id="af"><h2>Your account</h2><label class="lbl" for="em">Email</label><input id="em" type="email" autocomplete="email" required>
+<dialog id="dlg"><form method="dialog" id="af"><h2>Your account</h2><p class="small">Only your scores are saved, never your video. AI coaching uses Google Gemini.</p><label class="lbl" for="em">Email</label><input id="em" type="email" autocomplete="email" required>
 <label class="lbl" for="pw">Password (6+ characters)</label><input id="pw" type="password" autocomplete="current-password" minlength="6" required><div class="small" id="am" role="alert"></div>
 <div class="btns"><button value="in">Sign in</button><button value="up" class="alt">Create account</button><button value="x" formnovalidate class="ghost">Cancel</button></div></form></dialog>
+<dialog id="sd" class="wide"><div class="hd"><h2>Your stats</h2><button class="ghost" id="sx">Close</button></div><div id="sbody"></div></dialog>
 <script type="module">
 import {PoseLandmarker,FilesetResolver} from "https://cdn.jsdelivr.net/npm/@mediapipe/tasks-vision@0.10.14/vision_bundle.mjs";
 import {createClient} from "https://cdn.jsdelivr.net/npm/@supabase/supabase-js@2.45.4/+esm";
@@ -138,14 +142,14 @@ function setupVideo(P,shots){const pv=$("#pv"),cv=$("#ov"),x=cv.getContext("2d")
   requestAnimationFrame(loop)})()}
 async function refreshUser(){const a=$("#acct");if(!sb){a.innerHTML='<span class="small">Accounts are not set up yet</span>';return}
  user=(await sb.auth.getSession()).data.session?.user||null;
- a.innerHTML=user?`<span class="small">${esc(user.email)}</span> <button class="ghost" id="so">Sign out</button>`:'<button class="ghost" id="si">Sign in / Create account</button>';
- if(user)$("#so").onclick=async()=>{await sb.auth.signOut();refreshUser()};else $("#si").onclick=()=>$("#dlg").showModal();loadHist()}
+ a.innerHTML=user?`<span class="small">${esc(user.email)}</span> <button class="ghost" id="st">My stats</button> <button class="ghost" id="so">Sign out</button>`:'<button class="ghost" id="si">Sign in / Create account</button>';
+ if(user){$("#st").onclick=showStats;$("#so").onclick=async()=>{await sb.auth.signOut();refreshUser()}}else $("#si").onclick=()=>$("#dlg").showModal();loadHist()}
 $("#af").onsubmit=async e=>{e.preventDefault();const k=e.submitter?.value;if(k==="x")return $("#dlg").close();if(!sb)return;
  const c={email:$("#em").value,password:$("#pw").value},{error,data}=k==="up"?await sb.auth.signUp(c):await sb.auth.signInWithPassword(c);
- if(error)return $("#am").textContent=error.message;if(k==="up"&&!data.session){$("#am").textContent="Check your email to confirm, then sign in.";return}$("#dlg").close();refreshUser()};
+ if(error){const m=error.message||"";$("#am").textContent=/not confirmed/i.test(m)?"Please confirm your email first (check your inbox and spam), then sign in.":/rate|seconds/i.test(m)?"Too many attempts. Wait a minute and try again.":(error.status===500||/database/i.test(m))?"That email may already have an account waiting for confirmation. Try Sign in, or check your email for the link.":m;return}if(k==="up"&&!data.session){$("#am").textContent="Check your email to confirm, then sign in.";return}$("#dlg").close();refreshUser()};
 async function loadHist(){const h=$("#hist");if(!user){h.innerHTML="";return}
  HIST=(await sb.from("sessions").select("created_at,overall,shots").order("created_at",{ascending:false}).limit(8)).data||[];
- h.innerHTML='<span class="lbl">Your recent sessions</span>'+(HIST.length?HIST.map(r=>`<div class="row2"><span>${new Date(r.created_at).toLocaleDateString()}</span><span>${r.shots} shot${r.shots>1?"s":""}</span><b>${Math.round(r.overall)}</b></div>`).join(""):'<div class="small">None yet.</div>')}
+ h.innerHTML='<span class="lbl">Your recent sessions</span>'+(HIST.length?HIST.map(r=>`<div class="row2"><span>${new Date(r.created_at).toLocaleDateString()}</span><span>${r.shots} shot${r.shots>1?"s":""}</span><b>${Math.round(r.overall)}</b></div>`).join(""):'<div class="small">None yet.</div>')+(HIST.length?'<button class="ghost" id="st2" style="margin-top:10px">See all stats</button>':"");if($("#st2"))$("#st2").onclick=showStats}
 function showAI(c){$("#ai").innerHTML=`<h3>AI coaching</h3><p>${esc(c.summary)}</p><b>Strengths</b><ul>${c.strengths.map(t=>`<li>${esc(t)}</li>`).join("")}</ul>`+
  c.priority_fixes.map(f=>`<div class="fix"><b>${esc(f.issue)}</b><br>Why it matters: ${esc(f.why_it_matters)}<br>Cue: <i>${esc(f.cue)}</i><br>Drill: ${esc(f.drill)}</div>`).join("")+
  (c.trend_note?`<p>${esc(c.trend_note)}</p>`:"")+`<p><b>Next session:</b> ${esc(c.next_session_focus)}</p>`}
@@ -158,5 +162,20 @@ async function after(side,shots,S){const box=$("#ai");if(!sb){box.remove();retur
  sb.from("sessions").insert({overall:S.overall,shots:shots.length,summary:{hand:side,scores}}).then(loadHist);
  const{data,error}=await sb.functions.invoke("coach",{body:payload});
  if(error||!data||data.error)box.innerHTML='<h3>AI coaching</h3><div class="err">Could not get AI coaching: '+esc(error?.message||data?.error||"no reply")+"</div>";else showAI(data)}
+$("#sx").onclick=()=>$("#sd").close();
+function chart(rows){const W=640,H=240,p={l:36,r:12,t:12,b:28},n=rows.length,X=i=>p.l+(n<2?(W-p.l-p.r)/2:i*(W-p.l-p.r)/(n-1)),Y=v=>p.t+(100-v)*(H-p.t-p.b)/100,
+ pts=rows.map((r,i)=>[X(i),Y(r.overall)]),ma=rows.map((_,i)=>[X(i),Y(avg(rows.slice(Math.max(0,i-2),i+1).map(r=>+r.overall)))]),
+ path=a=>a.map((q,i)=>(i?"L":"M")+q[0].toFixed(1)+" "+q[1].toFixed(1)).join(""),d=r=>new Date(r.created_at).toLocaleDateString(),
+ grid=[0,25,50,75,100].map(v=>`<line x1="${p.l}" x2="${W-p.r}" y1="${Y(v)}" y2="${Y(v)}" stroke="var(--line)"/><text x="${p.l-6}" y="${Y(v)+4}" text-anchor="end" font-size="11" fill="var(--mute)">${v}</text>`).join("");
+ return `<svg viewBox="0 0 ${W} ${H}" role="img" aria-label="Your score for each session over time">${grid}<path d="${path(ma)}" fill="none" stroke="var(--orange)" stroke-width="2.5" stroke-dasharray="6 4"/><path d="${path(pts)}" fill="none" stroke="var(--purple)" stroke-width="2.5"/>`+
+ pts.map((q,i)=>`<circle cx="${q[0]}" cy="${q[1]}" r="4" fill="var(--purple)"><title>${d(rows[i])}: ${Math.round(rows[i].overall)}</title></circle>`).join("")+
+ `<text x="${p.l}" y="${H-8}" font-size="11" fill="var(--mute)">${d(rows[0])}</text><text x="${W-p.r}" y="${H-8}" text-anchor="end" font-size="11" fill="var(--mute)">${d(rows[n-1])}</text></svg>`}
+async function showStats(){const b=$("#sbody");$("#sd").showModal();b.innerHTML='<p class="small">Loading...</p>';
+ const{data,error}=await sb.from("sessions").select("created_at,overall,shots,summary").order("created_at").limit(500);
+ if(error||!data?.length){b.innerHTML=error?'<div class="err">'+esc(error.message)+"</div>":"<p>No sessions yet. Grade a shot while signed in and it will show up here.</p>";return}
+ const o=data.map(r=>+r.overall),last=o[o.length-1],prev=o.length>1?o[o.length-2]:null;
+ b.innerHTML=`<div class="tiles2">${[["Sessions",data.length],["Average",Math.round(avg(o))],["Best",Math.round(Math.max(...o))],["Latest",Math.round(last)+(prev==null?"":` (${last>=prev?"+":""}${Math.round(last-prev)})`)]].map(([k,v])=>`<div><b>${v}</b><span class="small">${k}</span></div>`).join("")}</div>`+
+ `<h3>Score over time</h3>${chart(data)}<div class="small"><span style="color:var(--purple)">&#9632;</span> Each session &nbsp; <span style="color:var(--orange)">&#9632;</span> 3-session average</div>`+
+ `<h3 style="margin-top:18px">Scoring history</h3><div class="hscroll">${data.slice().reverse().map(r=>`<div class="row2"><span>${new Date(r.created_at).toLocaleString([],{dateStyle:"medium",timeStyle:"short"})}</span><span>${r.shots} shot${r.shots>1?"s":""}${r.summary?.scores?": "+r.summary.scores.join(", "):""}</span><b>${Math.round(r.overall)}</b></div>`).join("")}</div>`}
 refreshUser();
 </script></body></html>
