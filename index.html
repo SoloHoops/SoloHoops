@@ -26,23 +26,35 @@ button:disabled{opacity:.45;cursor:not-allowed}button:focus-visible{outline:3px 
 .row{display:grid;grid-template-columns:1fr 60px 110px;gap:10px;align-items:center;padding:6px 0;border-top:1px solid var(--line);font-size:14px}
 .row .t{height:6px;background:var(--track);border-radius:3px}.row .t i{display:block;height:100%;border-radius:3px}
 .hi{background:var(--hi)}.mid{background:var(--mid)}.lo{background:var(--lo)}.cue{margin:8px 0 0;padding-left:18px}
+.hd{display:flex;justify-content:space-between;gap:16px;align-items:flex-start;flex-wrap:wrap}#acct{padding-top:6px}
+.ghost{background:none;border:1px solid var(--line);color:var(--ink);width:auto;margin:0;padding:6px 12px;font-size:14px}
+.alt{background:var(--purple);color:var(--onp)}dialog{border:1px solid var(--line);border-radius:10px;background:var(--panel);color:var(--ink);max-width:340px;width:90%}
+dialog input{width:100%;padding:9px;border:1px solid var(--line);border-radius:6px;background:var(--bg);color:var(--ink)}.btns{display:flex;gap:8px}.btns button{margin-top:14px;padding:10px}
+.vw{position:relative}.vw video{width:100%;display:block;border-radius:6px;background:#000}.vw canvas{position:absolute;inset:0;width:100%;height:100%;pointer-events:none}
+.jump{display:flex;gap:8px;flex-wrap:wrap;margin-top:10px}.row2{display:flex;justify-content:space-between;padding:5px 0;border-top:1px solid var(--line);font-size:14px}.fix{border-top:1px solid var(--line);padding:10px 0}
 </style></head><body>
-<header><h1>Solo Hoops</h1><p>Upload a side-view video of your shot and get a form grade. Your video never leaves your device.</p></header>
+<header class="hd"><div><h1>Solo Hoops</h1><p>Upload a side-view video (up to 5 minutes). Videos stay on your device; only scores are sent to save your history and, through Google Gemini, for AI coaching.</p></div><div id="acct"></div></header>
 <div class="wrap">
 <section class="panel">
  <label class="drop"><input id="file" type="file" accept="video/*" hidden><b id="fname">Choose a video</b><span id="fhint">or drop it here. Whole body in frame, filmed from the side.</span></label>
  <span class="lbl">Shooting hand</span>
  <div class="seg"><label><input type="radio" name="hand" value="auto" checked>Auto</label><label><input type="radio" name="hand" value="R">Right</label><label><input type="radio" name="hand" value="L">Left</label></div>
  <button id="go" disabled>Grade my shot</button>
- <div id="prog"><div class="bar"><i id="fill"></i></div><div class="small" id="msg"></div></div><div id="e" role="alert"></div>
+ <div id="prog"><div class="bar"><i id="fill"></i></div><div class="small" id="msg"></div></div><div id="e" role="alert"></div><div id="hist"></div>
 </section>
-<section id="out"><div class="empty"><h2>Your grade will show up here</h2>Pick a video, then press Grade my shot. A 10-second clip takes about a minute.</div></section>
+<section id="out"><div class="empty"><h2>Your grade will show up here</h2>Pick a video, then press Grade my shot. A 10-second clip takes about a minute; a 5-minute video can take several.</div></section>
 </div>
+<dialog id="dlg"><form method="dialog" id="af"><h2>Your account</h2><label class="lbl" for="em">Email</label><input id="em" type="email" autocomplete="email" required>
+<label class="lbl" for="pw">Password (6+ characters)</label><input id="pw" type="password" autocomplete="current-password" minlength="6" required><div class="small" id="am" role="alert"></div>
+<div class="btns"><button value="in">Sign in</button><button value="up" class="alt">Create account</button><button value="x" formnovalidate class="ghost">Cancel</button></div></form></dialog>
 <script type="module">
 import {PoseLandmarker,FilesetResolver} from "https://cdn.jsdelivr.net/npm/@mediapipe/tasks-vision@0.10.14/vision_bundle.mjs";
+import {createClient} from "https://cdn.jsdelivr.net/npm/@supabase/supabase-js@2.45.4/+esm";
+const SUPABASE_URL="https://ucoxcmaptukahglqzpkr.supabase.co",SUPABASE_KEY="sb_publishable_PxluBM7Wn4jBIxv8OqLbwg_TSIHr0kT"; // public browser key, safe to ship
+const sb=SUPABASE_URL.startsWith("http")?createClient(SUPABASE_URL,SUPABASE_KEY):null;
 const WASM="https://cdn.jsdelivr.net/npm/@mediapipe/tasks-vision@0.10.14/wasm",
  MODEL="https://storage.googleapis.com/mediapipe-models/pose_landmarker/pose_landmarker_full/float16/latest/pose_landmarker_full.task";
-const FPS=30,MAXS=20,$=s=>document.querySelector(s),esc=t=>String(t).replace(/[&<>"']/g,c=>"&#"+c.charCodeAt(0)+";");
+let FPS=30,HIST=[],user=null,LOOP=0;const MAXS=300,$=s=>document.querySelector(s),esc=t=>String(t).replace(/[&<>"']/g,c=>"&#"+c.charCodeAt(0)+";");
 const J={L:{S:11,E:13,W:15,H:23,K:25,A:27},R:{S:12,E:14,W:16,H:24,K:26,A:28}};
 const BONES=[[11,12],[11,13],[13,15],[12,14],[14,16],[11,23],[12,24],[23,24],[23,25],[25,27],[24,26],[26,28]];
 // metric: [ideal low, ideal high, tolerance, weight, label, cues]
@@ -66,7 +78,8 @@ async function init(){if(lm)return;prog(.02,"Loading the pose model (first time 
  try{lm=await mk("GPU")}catch(e){lm=await mk("CPU")}}
 async function extract(f){v.src=URL.createObjectURL(f);
  await new Promise((ok,no)=>{v.onloadeddata=ok;v.onerror=()=>no(new Error("Could not read this video. Try an .mp4 or .mov file."))});
- const W=v.videoWidth,H=v.videoHeight,n=Math.floor(Math.min(v.duration,MAXS)*FPS);if(n<10)throw new Error("The video is too short.");
+ const W=v.videoWidth,H=v.videoHeight,dur=Math.min(v.duration,MAXS);FPS=Math.min(30,Math.max(10,Math.floor(3000/dur)));const n=Math.floor(dur*FPS);if(n<10)throw new Error("The video is too short.");
+ if(dur>60)prog(.08,"Long video: this can take several minutes. Keep this tab open.");
  let P=[],found=0;
  for(let i=0;i<n;i++){await seek(.001+i/FPS);const p=lm.detectForVideo(v,TS+=33).landmarks[0];
   if(p){found++;P.push(p.map(q=>[q.x*W,q.y*H]))}else P.push(null);if(i%5==0)prog(.08+.8*i/n,`Analyzing frame ${i} of ${n}...`)}
@@ -100,12 +113,13 @@ async function tile(P,f,W,H,cap){await seek(.001+f/FPS);const c=document.createE
  const fg=document.createElement("figure");fg.append(c);fg.insertAdjacentHTML("beforeend",`<figcaption>${cap}</figcaption>`);return fg}
 async function render(side,shots,rate,E){const S=summarize(shots);
  let h=`<div class="panel"><div class="top">${gauge(S.overall)}<div class="stats"><div><strong>${shots.length}</strong> shot${shots.length>1?"s":""} found</div><div>Shooting hand: <strong>${side==="R"?"right":"left"}</strong></div>${S.cons!=null?`<div>Consistency: <strong>${Math.round(S.cons)}</strong></div>`:""}<div>Person seen in <strong>${Math.round(rate*100)}%</strong> of frames</div></div></div></div>`;
+ h+=`<div class="panel"><h3>Graded video</h3><div class="vw"><video id="pv" controls playsinline></video><canvas id="ov"></canvas></div><div class="jump">${shots.map((s,i)=>`<button class="ghost jb" data-t="${s.release/FPS}">Shot ${i+1}</button>`).join("")}</div></div>`;
  shots.forEach((s,i)=>{h+=`<div class="panel"><h3><span>Shot ${i+1}</span><span>${Math.round(s.score)}/100</span></h3><div class="tiles" id="t${i}"></div>`+
   s.rows.map(r=>`<div class="row"><span>${esc(r.label)}</span><span>${r.value.toFixed(1)}</span><span class="t"><i class="${band(r.s)}" style="width:${r.s}%"></i></span></div>`).join("")+
   (s.cues.length?`<ul class="cue">${s.cues.map(c=>`<li>${esc(c)}</li>`).join("")}</ul>`:"")+"</div>"});
- $("#out").innerHTML=h;
+ h+='<div class="panel" id="ai"></div>';$("#out").innerHTML=h;setupVideo(E.P,shots);
  for(let i=0;i<shots.length;i++)for(const[k,cap]of[["dip","Dip"],["set","Set point"],["release","Release"]])$("#t"+i).append(await tile(E.P,shots[i][k],E.W,E.H,cap));
- $("#out").scrollIntoView({behavior:"smooth"})}
+ $("#out").scrollIntoView({behavior:"smooth"});await after(side,shots,S)}
 function pick(f){if(!f)return;file=f;$("#fname").textContent=f.name;$("#fhint").textContent=(f.size/1e6).toFixed(1)+" MB. Click to change.";$("#go").disabled=false}
 $("#file").onchange=e=>pick(e.target.files[0]);const dz=document.querySelector(".drop");dz.ondragover=e=>e.preventDefault();dz.ondrop=e=>{e.preventDefault();pick(e.dataTransfer.files[0])};
 $("#go").onclick=async()=>{$("#go").disabled=true;$("#e").innerHTML="";
@@ -114,4 +128,35 @@ $("#go").onclick=async()=>{$("#go").disabled=true;$("#e").innerHTML="";
   prog(.92,"Building your results...");await render(side,shots,E.rate,E);prog(1,"Done")}
  catch(err){console.error(err);$("#prog").style.display="none";$("#e").innerHTML='<div class="err">'+esc(err.message||err)+"</div>"}
  $("#go").disabled=false};
+
+function setupVideo(P,shots){const pv=$("#pv"),cv=$("#ov"),x=cv.getContext("2d"),me=++LOOP;pv.src=v.src;
+ document.querySelectorAll(".jb").forEach(b=>b.onclick=()=>{pv.currentTime=Math.max(0,+b.dataset.t-1);pv.play()});
+ (function loop(){if(me!==LOOP)return;if(pv.videoWidth&&cv.width!==pv.videoWidth){cv.width=pv.videoWidth;cv.height=pv.videoHeight}
+  x.clearRect(0,0,cv.width,cv.height);const f=Math.min(P.length-1,Math.round(pv.currentTime*FPS));x.strokeStyle="#f58a1f";x.lineWidth=Math.max(3,cv.width/250);
+  BONES.forEach(([a,b])=>{x.beginPath();x.moveTo(...P[f][a]);x.lineTo(...P[f][b]);x.stroke()});
+  shots.forEach((s,i)=>{for(const k of["dip","set","release"])if(Math.abs(s[k]-f)<=FPS/10){x.fillStyle="#f58a1f";x.font=`700 ${Math.round(cv.height/22)}px system-ui`;x.fillText(`Shot ${i+1}: ${k}, score ${Math.round(s.score)}`,20,cv.height/12)}});
+  requestAnimationFrame(loop)})()}
+async function refreshUser(){const a=$("#acct");if(!sb){a.innerHTML='<span class="small">Accounts are not set up yet</span>';return}
+ user=(await sb.auth.getSession()).data.session?.user||null;
+ a.innerHTML=user?`<span class="small">${esc(user.email)}</span> <button class="ghost" id="so">Sign out</button>`:'<button class="ghost" id="si">Sign in / Create account</button>';
+ if(user)$("#so").onclick=async()=>{await sb.auth.signOut();refreshUser()};else $("#si").onclick=()=>$("#dlg").showModal();loadHist()}
+$("#af").onsubmit=async e=>{e.preventDefault();const k=e.submitter?.value;if(k==="x")return $("#dlg").close();if(!sb)return;
+ const c={email:$("#em").value,password:$("#pw").value},{error,data}=k==="up"?await sb.auth.signUp(c):await sb.auth.signInWithPassword(c);
+ if(error)return $("#am").textContent=error.message;if(k==="up"&&!data.session){$("#am").textContent="Check your email to confirm, then sign in.";return}$("#dlg").close();refreshUser()};
+async function loadHist(){const h=$("#hist");if(!user){h.innerHTML="";return}
+ HIST=(await sb.from("sessions").select("created_at,overall,shots").order("created_at",{ascending:false}).limit(8)).data||[];
+ h.innerHTML='<span class="lbl">Your recent sessions</span>'+(HIST.length?HIST.map(r=>`<div class="row2"><span>${new Date(r.created_at).toLocaleDateString()}</span><span>${r.shots} shot${r.shots>1?"s":""}</span><b>${Math.round(r.overall)}</b></div>`).join(""):'<div class="small">None yet.</div>')}
+function showAI(c){$("#ai").innerHTML=`<h3>AI coaching</h3><p>${esc(c.summary)}</p><b>Strengths</b><ul>${c.strengths.map(t=>`<li>${esc(t)}</li>`).join("")}</ul>`+
+ c.priority_fixes.map(f=>`<div class="fix"><b>${esc(f.issue)}</b><br>Why it matters: ${esc(f.why_it_matters)}<br>Cue: <i>${esc(f.cue)}</i><br>Drill: ${esc(f.drill)}</div>`).join("")+
+ (c.trend_note?`<p>${esc(c.trend_note)}</p>`:"")+`<p><b>Next session:</b> ${esc(c.next_session_focus)}</p>`}
+async function after(side,shots,S){const box=$("#ai");if(!sb){box.remove();return}
+ if(!user){box.innerHTML="<h3>AI coaching and history</h3><p>Create a free account (top right) to save sessions and get personalized AI coaching.</p>";return}
+ const w=shots.reduce((a,b)=>a.score<b.score?a:b),scores=shots.map(s=>Math.round(s.score)),
+  payload={hand:side==="R"?"right":"left",overall:Math.round(S.overall),shot_scores:scores,worst_shot:{metrics:w.rows.map(r=>({metric:r.label,value:+r.value.toFixed(1),score:Math.round(r.s)})),cues:w.cues},
+  previous_sessions:HIST.map(r=>({date:r.created_at.slice(0,10),overall:Math.round(r.overall)}))};
+ box.innerHTML='<h3>AI coaching</h3><p class="small">Asking the AI coach...</p>';
+ sb.from("sessions").insert({overall:S.overall,shots:shots.length,summary:{hand:side,scores}}).then(loadHist);
+ const{data,error}=await sb.functions.invoke("coach",{body:payload});
+ if(error||!data||data.error)box.innerHTML='<h3>AI coaching</h3><div class="err">Could not get AI coaching: '+esc(error?.message||data?.error||"no reply")+"</div>";else showAI(data)}
+refreshUser();
 </script></body></html>
