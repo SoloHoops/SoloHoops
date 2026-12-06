@@ -1,0 +1,2 @@
+# SoloHoops
+Basketball shot analyzer.
