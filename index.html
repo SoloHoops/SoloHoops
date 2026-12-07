@@ -209,27 +209,27 @@ async function saveEx(ex,d){const n=d.sc.length,m={};for(const k in d.ms)m[k]=Ma
  markTrained();if(user)await sb.from("exercise_sessions").insert(row);else store("sh_ex",{...row,created_at:new Date().toISOString()})}
 function showEx(ex){const[lo,hi]=T[ex.k];$("#exv").innerHTML=`<p><a href="#">&larr; Back to Solo Hoops</a></p><h2>${esc(ex.name)}</h2><div class="exgrid"><div><div class="cam"><video id="lv" playsinline muted></video><canvas id="lc"></canvas><div class="big" id="ls">--</div></div>
  <div id="lcue" class="lcue" role="status" aria-live="polite">Take a shot. Your score appears here and stays until your next shot.</div><div class="small" id="lst"></div><div class="small" id="lst2"></div><div class="goal" id="goal"></div></div>
- <div class="panel"><h3>How to do it</h3><ol>${ex.steps.map(t=>`<li>${esc(t)}</li>`).join("")}</ol><p class="small"><b>Goal:</b> score ${GOAL_SCORE}+ on ${GOAL_SHOTS} shots. The app detects each shot (your hand rising above your head, then dropping), scores it, and keeps that score on screen until your next shot. Target for this exercise: ${lo} to ${hi}. Film from the side with your whole body in view.</p>
- <button id="cs">Start camera</button><button class="ghost" id="fs" style="width:100%;margin-top:10px" disabled>Finish and save set</button><div id="le"></div></div></div>`;$("#cs").onclick=()=>startLive(ex)}
+ <div class="panel"><h3>How to do it</h3><ol>${ex.steps.map(t=>`<li>${esc(t)}</li>`).join("")}</ol><p class="small"><b>Goal:</b> score ${GOAL_SCORE}+ on ${GOAL_SHOTS} shots. The app detects a shot when your hand rises from low to clearly above your head with the arm extending, then drops. It scores it and keeps that score on screen until your next shot. Movements that do not look like a shot are ignored, and you can press Not a shot to remove one that slips through. Target for this exercise: ${lo} to ${hi}. Film from the side with your whole body in view.</p>
+ <button id="cs">Start camera</button><button class="ghost" id="fs" style="width:100%;margin-top:10px" disabled>Finish and save set</button><button class="ghost" id="us" style="width:100%;margin-top:10px" disabled>Not a shot: remove last</button><div id="le"></div></div></div>`;$("#cs").onclick=()=>startLive(ex)}
 async function startLive(ex){const run=++RUN,b=$("#cs");b.disabled=true;$("#le").innerHTML="";
  try{await init();stream=await navigator.mediaDevices.getUserMedia({video:{facingMode:"user",width:{ideal:960}},audio:false})}
  catch(e){b.disabled=false;$("#le").innerHTML='<div class="err">'+esc(e.name==="NotAllowedError"?"Camera permission was blocked. Allow the camera in your browser and try again.":e.message)+"</div>";return}
  if(run!==RUN)return;const vid=$("#lv"),cv=$("#lc"),x=cv.getContext("2d"),[lo,hi,tol,,,cues]=T[ex.k];vid.srcObject=stream;await vid.play();cv.width=vid.videoWidth;cv.height=vid.videoHeight;b.textContent="Camera on";
- let fr=[],up=false,pk=0,pf=null,I=null,cool=0,S={sc:[],hit:0,ms:{}};
- const goalUI=()=>{$("#goal").innerHTML=`<div class="dots">${[...Array(GOAL_SHOTS)].map((_,i)=>`<i class="${i<S.hit?"on":""}"></i>`).join("")}</div><div class="small">${S.hit} of ${GOAL_SHOTS} shots scored ${GOAL_SCORE}+ | Shots taken: ${S.sc.length}${S.sc.length?" | Scores: "+S.sc.slice(-6).map(v=>Math.round(v)).join(", "):""}</div>`;$("#fs").disabled=!S.sc.length};
- const finish=async()=>{if(!S.sc.length)return;const d=S;S={sc:[],hit:0,ms:{}};goalUI();await saveEx(ex,d);$("#le").innerHTML=`<p class="ok">Set saved: ${d.hit} of ${GOAL_SHOTS} on target${d.hit>=GOAL_SHOTS?". Goal reached!":"."} A new set starts with your next shot.</p>`};
- const done=()=>{const i=fr.indexOf(pf);if(i<0)return;const P=fr.filter((f,j)=>j<=i&&f.t>=pf.t-1200).map(f=>f.L);if(P.length<6)return;const m=shotMetrics(P,I),f=sc(m[ex.k],lo,hi,tol);let tot=0;
-  for(const k in T){const q=sc(m[k],T[k][0],T[k][1],T[k][2]);tot+=q*T[k][3];S.ms[k]=(S.ms[k]||0)+q}S.sc.push(f);if(f>=GOAL_SCORE)S.hit++;
+ let fr=[],up=false,pk=0,pf=null,I=null,cool=0,ign=0,S={sc:[],hit:0,ms:{},list:[]};
+ const goalUI=()=>{$("#goal").innerHTML=`<div class="dots">${[...Array(GOAL_SHOTS)].map((_,i)=>`<i class="${i<S.hit?"on":""}"></i>`).join("")}</div><div class="small">${S.hit} of ${GOAL_SHOTS} shots scored ${GOAL_SCORE}+ | Shots taken: ${S.sc.length}${S.sc.length?" | Scores: "+S.sc.slice(-6).map(v=>Math.round(v)).join(", "):""}</div>`;$("#fs").disabled=!S.sc.length;$("#us").disabled=!S.sc.length};
+ const finish=async()=>{if(!S.sc.length)return;const d=S;S={sc:[],hit:0,ms:{},list:[]};goalUI();await saveEx(ex,d);$("#le").innerHTML=`<p class="ok">Set saved: ${d.hit} of ${GOAL_SHOTS} on target${d.hit>=GOAL_SHOTS?". Goal reached!":"."} A new set starts with your next shot.</p>`};
+ const done=()=>{const i=fr.indexOf(pf);if(i<0)return;const P=fr.filter((f,j)=>j<=i&&f.t>=pf.t-1200).map(f=>f.L);if(P.length<6)return;const m=shotMetrics(P,I);if(m.release_elbow<140||m.release_height<.15){ign=performance.now()+2500;return}const f=sc(m[ex.k],lo,hi,tol),qs={};let tot=0;
+  for(const k in T){const q=sc(m[k],T[k][0],T[k][1],T[k][2]);tot+=q*T[k][3];S.ms[k]=(S.ms[k]||0)+q;qs[k]=q}S.sc.push(f);S.list.push({f,q:qs});if(f>=GOAL_SCORE)S.hit++;
   const big=$("#ls");big.textContent=Math.round(f);big.className="big "+band(f);$("#lcue").textContent=f>=GOAL_SCORE?"On target! Nice shot.":(cues[m[ex.k]<lo?"low":"high"]||"Move closer to the target position.");
   $("#lst").textContent=`Overall form on that shot: ${Math.round(tot)}`;goalUI();if(S.hit>=GOAL_SHOTS)finish()};
- $("#fs").onclick=finish;goalUI();
+ $("#fs").onclick=finish;$("#us").onclick=()=>{const l=S.list.pop();if(!l)return;S.sc.pop();if(l.f>=GOAL_SCORE)S.hit--;for(const k in l.q)S.ms[k]-=l.q[k];goalUI();$("#lcue").textContent="Removed. That shot was not counted.";$("#ls").textContent="--";$("#ls").className="big"};goalUI();
  (function loop(){if(run!==RUN)return;const p=lm.detectForVideo(vid,TS+=33).landmarks[0];x.clearRect(0,0,cv.width,cv.height);
   if(p){const L=p.map(q=>[q.x*cv.width,q.y*cv.height]),now=performance.now();fr.push({t:now,L});while(fr[0].t<now-4000)fr.shift();
    x.strokeStyle="#f58a1f";x.lineWidth=4;BONES.forEach(([a,c])=>{x.beginPath();x.moveTo(...L[a]);x.lineTo(...L[c]);x.stroke()});
    const Ic=up?I:J[L[16][1]<L[15][1]?"R":"L"],torso=Math.max(Math.hypot(L[Ic.S][0]-L[Ic.H][0],L[Ic.S][1]-L[Ic.H][1]),1),wy=L[Ic.W][1];
-   if(!up){if(now>cool&&wy<L[0][1]-.1*torso&&fr.some(f=>f.t>now-1500&&f.L[Ic.W][1]>f.L[Ic.S][1])){up=true;I=Ic;pk=wy;pf=fr[fr.length-1]}}
-   else{if(wy<pk){pk=wy;pf=fr[fr.length-1]}if(wy>pk+.3*torso){up=false;cool=now+800;done()}}
-   $("#lst2").textContent=up?"Shot in progress...":"Ready. Take your next shot."}
+   if(!up){if(now>cool&&wy<L[0][1]-.25*torso){const low=Math.max(...fr.filter(f=>f.t>now-1500).map(f=>f.L[Ic.W][1]));if(low-wy>.9*torso){up=true;I=Ic;pk=wy;pf=fr[fr.length-1]}}}
+   else{if(wy<pk){pk=wy;pf=fr[fr.length-1]}if(wy>pk+.3*torso){up=false;cool=now+1500;done()}}
+   $("#lst2").textContent=now<ign?"Ignored: that movement did not look like a shot.":up?"Shot in progress...":"Ready. Take your next shot."}
   else $("#lst2").textContent="Step back so your whole body is in view.";
   requestAnimationFrame(loop)})()}
 async function showGame(){const v=$("#exv"),BK='<p><a href="#">&larr; Back to Solo Hoops</a></p><h2>My Game</h2>';v.innerHTML=BK+'<p class="small">Loading...</p>';let g,e;
