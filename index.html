@@ -56,6 +56,7 @@ import {PoseLandmarker,FilesetResolver} from "https://cdn.jsdelivr.net/npm/@medi
 import {createClient} from "https://cdn.jsdelivr.net/npm/@supabase/supabase-js@2.45.4/+esm";
 const SUPABASE_URL="https://ucoxcmaptukahglqzpkr.supabase.co",SUPABASE_KEY="sb_publishable_PxluBM7Wn4jBIxv8OqLbwg_TSIHr0kT"; // public browser key, safe to ship
 const sb=SUPABASE_URL.startsWith("http")?createClient(SUPABASE_URL,SUPABASE_KEY):null;
+ window.sb=sb;
 const WASM="https://cdn.jsdelivr.net/npm/@mediapipe/tasks-vision@0.10.14/wasm",
  MODEL="https://storage.googleapis.com/mediapipe-models/pose_landmarker/pose_landmarker_full/float16/latest/pose_landmarker_full.task";
 let FPS=30,HIST=[],user=null,LOOP=0;const MAXS=300,$=s=>document.querySelector(s),esc=t=>String(t).replace(/[&<>"']/g,c=>"&#"+c.charCodeAt(0)+";");
@@ -236,4 +237,5 @@ async function showGame(){const v=$("#exv"),BK='<p><a href="#">&larr; Back to So
 function route(){const h=location.hash,m=h.match(/^#ex-(.+)$/),ex=m&&EX.find(e=>e.id===m[1]);stopLive();if(ex)showEx(ex);else if(h==="#game")showGame();else showEx(FREE);scrollTo(0,0)}
 addEventListener("hashchange",route);
 refreshUser();renderStreak();route();
+ <script type="module" src="social.js"></script>
 </script></body></html>
