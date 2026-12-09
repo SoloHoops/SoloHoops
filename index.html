@@ -45,6 +45,14 @@ dialog input{width:100%;padding:9px;border:1px solid var(--line);border-radius:6
 .goal{margin-top:10px}.gm{display:grid;grid-template-columns:200px 1fr 44px;gap:10px;align-items:center;padding:6px 0;font-size:14px}.gm .t{height:14px;background:var(--track);border-radius:7px}.gm .t i{display:block;height:100%;border-radius:7px}
 @media(max-width:600px){.gm{grid-template-columns:110px 1fr 36px}}
 select{padding:9px;border:1px solid var(--line);border-radius:6px;background:var(--bg);color:var(--ink);width:100%}
+#wo{position:fixed;inset:0;z-index:200;background:#000;color:#fff}#wo[hidden]{display:none}body.wo{overflow:hidden}
+#wo .cam{position:absolute;inset:0;border-radius:0;min-height:0}
+#wo .cam video,#wo .cam canvas{position:absolute;inset:0;width:100%;height:100%;object-fit:contain}
+#wo .big{z-index:2;top:calc(env(safe-area-inset-top,0px) + 12px);left:12px}
+#wo #us{position:absolute;z-index:2;top:calc(env(safe-area-inset-top,0px) + 12px);right:12px;width:auto;margin:0;padding:12px 16px;font-size:16px;background:rgba(0,0,0,.65);color:#fff;border:2px solid #fff}
+#wo .wbot{position:absolute;z-index:2;left:0;right:0;bottom:0;padding:40px 16px calc(env(safe-area-inset-bottom,0px) + 16px);background:linear-gradient(transparent,rgba(0,0,0,.88) 45%);display:flex;flex-direction:column;gap:6px;align-items:center;text-align:center}
+#wo .lcue{margin:0;font-size:22px}#wo .small{color:#e4dcf2}#wo .goal{margin:2px 0}#wo .dots{justify-content:center;flex-wrap:wrap}
+#wo #fs{width:auto;margin:8px 0 0;padding:10px 24px;font-size:16px;background:rgba(0,0,0,.55);color:#fff;border:2px solid #fff}
 </style></head><body>
 <header class="hd"><div><h1>Solo Hoops</h1><p>Shoot in front of your camera for live feedback on every shot. Create an account to save your sessions and data.</p><div id="streak" class="streak"></div><p><a href="#game">My Game: your strengths and weaknesses</a></p></div><div id="acct"></div></header>
 <main id="exv"></main><dialog id="dlg"><form method="dialog" id="af"><h2>Your account</h2><p class="small">Only your scores are saved, never your video. AI coaching uses Google Gemini.</p><label class="lbl" for="em">Email</label><input id="em" type="email" autocomplete="email" required>
@@ -183,7 +191,9 @@ function renderStreak(){const n=streak(),t=DAYS.has(dayKey(new Date())),dots=[..
 async function markTrained(){const k=dayKey(new Date());if(!DAYS.has(k)){DAYS.add(k);saveDays()}renderStreak();if(user)await sb.from("training_days").upsert({day:k},{onConflict:"user_id,day",ignoreDuplicates:true})}
 async function syncDays(){if(!user)return;const{data}=await sb.from("training_days").select("day");(data||[]).forEach(r=>DAYS.add(r.day));saveDays();renderStreak();
  await sb.from("training_days").upsert([...DAYS].map(day=>({day})),{onConflict:"user_id,day",ignoreDuplicates:true})}
-let stream=null,RUN=0;function stopLive(){RUN++;if(stream)stream.getTracks().forEach(t=>t.stop());stream=null}
+let stream=null,RUN=0;function openWO(){$("#wo").hidden=false;document.body.classList.add("wo")}
+function closeWO(){const w=$("#wo");if(w)w.hidden=true;document.body.classList.remove("wo")}
+function stopLive(){RUN++;if(stream)stream.getTracks().forEach(t=>t.stop());stream=null;closeWO()}
 const GOAL_SCORE=80,GOAL_SHOTS=5,loc=k=>{try{return JSON.parse(localStorage.getItem(k)||"[]")}catch(e){return[]}},
  store=(k,o)=>{try{const a=loc(k);a.push(o);localStorage.setItem(k,JSON.stringify(a.slice(-200)))}catch(e){}};
 function shotMetrics(P,I){const r=P.length-1,kn=P.map(p=>ang(p[I.H],p[I.K],p[I.A])),el=P.map(p=>ang(p[I.S],p[I.E],p[I.W])),dip=argmin(kn,0,r),set=argmin(el,dip,r),
@@ -198,23 +208,24 @@ async function freeResult(d){const n=d.sc.length,m={};for(const k in d.ms)m[k]=M
 async function saveEx(ex,d){const n=d.sc.length,m={};for(const k in d.ms)m[k]=Math.round(d.ms[k]/n);
  const row={exercise:ex.id,shots:n,on_target:d.hit,goal:n,best:Math.round(Math.max(...d.sc)),avg:Math.round(avg(d.sc)),metrics:m,scores:d.sc.map(v=>Math.round(v))};
  markTrained();if(user)await sb.from("exercise_sessions").insert(row);else store("sh_ex",{...row,created_at:new Date().toISOString()})}
-const FREE={id:"free",k:null,name:"Free Shooting",steps:["Set your phone or laptop so the camera sees you from the side, with your whole body in view.","Press Start camera, then take your shots. Each shot is scored and the score stays on screen until your next shot.","If the app counts a movement that was not a shot, press Not a shot to remove it.","When your set is done you get your results and suggested exercises."]};
-function showEx(ex){const[lo,hi]=ex.k?T[ex.k]:[0,0];$("#exv").innerHTML=`${ex.k?'<p><a href="#">&larr; Back to Solo Hoops</a></p>':""}<h2>${esc(ex.name)}</h2><div class="exgrid"><div><div class="cam"><video id="lv" playsinline muted></video><canvas id="lc"></canvas><div class="big" id="ls">--</div></div>
- <div id="lcue" class="lcue" role="status" aria-live="polite">Take a shot. Your score appears here and stays until your next shot.</div><div class="small" id="lst"></div><div class="small" id="lst2"></div><div class="goal" id="goal"></div></div>
+const FREE={id:"free",k:null,name:"Free Shooting",steps:["Set your phone or laptop so the camera sees you from the side, with your whole body in view.","Press Start workout. The camera fills your screen until the workout ends. Each shot is scored and the score stays on screen until your next shot.","If the app counts a movement that was not a shot, press Remove shot to take it off your score.","When your set is done you get your results and suggested exercises."]};
+function showEx(ex){const[lo,hi]=ex.k?T[ex.k]:[0,0];$("#exv").innerHTML=`${ex.k?'<p><a href="#">&larr; Back to Solo Hoops</a></p>':""}<h2>${esc(ex.name)}</h2><div class="exgrid" style="grid-template-columns:minmax(0,640px)">
  <div class="panel"><h3>How to do it</h3><ol>${ex.steps.map(t=>`<li>${esc(t)}</li>`).join("")}</ol><label class="lbl" for="ns">Shots in this set</label><select id="ns"><option>5</option><option selected>10</option><option>15</option><option>20</option></select><p class="small">${ex.k?`Target for this exercise: ${lo} to ${hi}. `:""}The app detects a shot when your hand rises from low to clearly above your head with the arm extending, then drops. A shot scoring ${GOAL_SCORE}+ is on target. Movements that do not look like a shot are ignored, and you can remove one that slips through. Film from the side with your whole body in view.</p>
- <button id="cs">Start camera</button><button class="ghost" id="fs" style="width:100%;margin-top:10px" disabled>Finish and save set</button><button class="ghost" id="us" style="width:100%;margin-top:10px" disabled>Not a shot: remove last</button><div id="le"></div></div></div><div id="res"></div>${ex.k?"":'<div id="hist"></div>'}`;$("#cs").onclick=()=>startLive(ex);if(!ex.k)loadHist()}
+ <button id="cs">Start workout</button><div id="le"></div></div></div><div id="res"></div>
+ <div id="wo" hidden><div class="cam"><video id="lv" playsinline muted></video><canvas id="lc"></canvas></div><div class="big" id="ls">--</div><button id="us" disabled>Remove shot</button>
+ <div class="wbot"><div id="lcue" class="lcue" role="status" aria-live="polite">Take a shot. Your score appears here and stays until your next shot.</div><div class="small" id="lst"></div><div class="small" id="lst2"></div><div class="goal" id="goal"></div><button id="fs" disabled>End workout</button></div></div>${ex.k?"":'<div id="hist"></div>'}`;$("#cs").onclick=()=>startLive(ex);if(!ex.k)loadHist()}
 async function startLive(ex){const run=++RUN,b=$("#cs");b.disabled=true;$("#le").innerHTML="";
- $("#lst2").textContent="Loading the pose model (first time takes a few seconds)...";try{await init();stream=await navigator.mediaDevices.getUserMedia({video:{facingMode:"user",width:{ideal:960}},audio:false})}
+ $("#le").innerHTML='<p class="small">Loading the pose model (first time takes a few seconds)...</p>';try{await init();stream=await navigator.mediaDevices.getUserMedia({video:{facingMode:"user",width:{ideal:960}},audio:false})}
  catch(e){b.disabled=false;$("#le").innerHTML='<div class="err">'+esc(e.name==="NotAllowedError"?"Camera permission was blocked. Allow the camera in your browser and try again.":e.message)+"</div>";return}
- if(run!==RUN)return;const vid=$("#lv"),cv=$("#lc"),x=cv.getContext("2d"),[lo,hi,tol]=ex.k?T[ex.k]:[0,0,1];vid.srcObject=stream;await vid.play();cv.width=vid.videoWidth;cv.height=vid.videoHeight;b.textContent="Camera on";
+ if(run!==RUN)return;$("#le").innerHTML="";openWO();const vid=$("#lv"),cv=$("#lc"),x=cv.getContext("2d"),[lo,hi,tol]=ex.k?T[ex.k]:[0,0,1];vid.srcObject=stream;await vid.play();cv.width=vid.videoWidth;cv.height=vid.videoHeight;b.textContent="Workout in progress";
  let fr=[],up=false,pk=0,pf=null,I=null,cool=0,ign=0,S={sc:[],hit:0,ms:{},list:[]};
  const NS=()=>+$("#ns").value,goalUI=()=>{const N=NS();$("#goal").innerHTML=`<div class="dots">${[...Array(N)].map((_,i)=>`<i class="${i<S.sc.length?"on":""}"></i>`).join("")}</div><div class="small">Shot ${S.sc.length} of ${N} | ${S.hit} scored ${GOAL_SCORE}+${S.sc.length?" | Scores: "+S.sc.slice(-6).map(v=>Math.round(v)).join(", "):""}</div>`;$("#fs").disabled=!S.sc.length;$("#us").disabled=!S.sc.length};
- const finish=async()=>{if(!S.sc.length)return;const d=S,n=d.sc.length;S={sc:[],hit:0,ms:{},list:[]};stopLive();vid.srcObject=null;x.clearRect(0,0,cv.width,cv.height);b.disabled=false;b.textContent="Start another set";$("#lst2").textContent="Camera off.";goalUI();if(ex.k){await saveEx(ex,d);$("#le").innerHTML=`<p class="ok">Set saved: ${d.hit} of ${n} shots on target. The camera is off. Press Start another set to go again.</p>`}else await freeResult(d)};
+ const finish=async()=>{if(!S.sc.length){stopLive();vid.srcObject=null;b.disabled=false;b.textContent="Start workout";return}const d=S,n=d.sc.length;S={sc:[],hit:0,ms:{},list:[]};stopLive();vid.srcObject=null;x.clearRect(0,0,cv.width,cv.height);b.disabled=false;b.textContent="Start another workout";goalUI();if(ex.k){await saveEx(ex,d);$("#le").innerHTML=`<p class="ok">Set saved: ${d.hit} of ${n} shots on target. Press Start another workout to go again.</p>`}else await freeResult(d)};
  const done=()=>{if(S.sc.length>=NS())return;const i=fr.indexOf(pf);if(i<0)return;const P=fr.filter((f,j)=>j<=i&&f.t>=pf.t-1200).map(f=>f.L);if(P.length<6)return;const m=shotMetrics(P,I);if(m.release_elbow<140||m.release_height<.15){ign=performance.now()+2500;return}const qs={};let f=0,tot=0;
   for(const k in T){const q=sc(m[k],T[k][0],T[k][1],T[k][2]);tot+=q*T[k][3];S.ms[k]=(S.ms[k]||0)+q;qs[k]=q}f=ex.k?sc(m[ex.k],lo,hi,tol):tot;S.sc.push(f);S.list.push({f,q:qs});if(f>=GOAL_SCORE)S.hit++;
   const big=$("#ls");big.textContent=Math.round(f);big.className="big "+band(f);const ck=ex.k||Object.keys(T).sort((a,b)=>qs[a]-qs[b])[0];$("#lcue").textContent=f>=GOAL_SCORE?"On target! Nice shot.":(T[ck][5][m[ck]<T[ck][0]?"low":"high"]||"Keep working on your form.");
-  $("#lst").textContent=`Overall form on that shot: ${Math.round(tot)}`;goalUI();if(S.sc.length>=NS()){$("#le").innerHTML='<p class="ok">Set complete. Saving in 4 seconds. Press Not a shot to remove the last one.</p>';setTimeout(()=>{if(run===RUN&&S.sc.length>=NS())finish()},4000)}};
- $("#ns").onchange=goalUI;$("#fs").onclick=finish;$("#us").onclick=()=>{const l=S.list.pop();if(!l)return;S.sc.pop();if(l.f>=GOAL_SCORE)S.hit--;for(const k in l.q)S.ms[k]-=l.q[k];goalUI();$("#lcue").textContent="Removed. That shot was not counted.";$("#ls").textContent="--";$("#ls").className="big"};goalUI();
+  $("#lst").textContent=`Overall form on that shot: ${Math.round(tot)}`;goalUI();if(S.sc.length>=NS()){$("#lst").textContent="Workout complete! Saving in 4 seconds. Press Remove shot to undo the last one.";setTimeout(()=>{if(run===RUN&&S.sc.length>=NS())finish()},4000)}};
+ $("#ns").onchange=goalUI;$("#fs").onclick=finish;$("#us").onclick=()=>{const l=S.list.pop();if(!l)return;S.sc.pop();if(l.f>=GOAL_SCORE)S.hit--;for(const k in l.q)S.ms[k]-=l.q[k];goalUI();$("#lcue").textContent="Removed. That shot was not counted.";$("#lst").textContent="";$("#ls").textContent="--";$("#ls").className="big"};goalUI();
  (function loop(){if(run!==RUN)return;const p=lm.detectForVideo(vid,TS+=33).landmarks[0];x.clearRect(0,0,cv.width,cv.height);
   if(p){const L=p.map(q=>[q.x*cv.width,q.y*cv.height]),now=performance.now();fr.push({t:now,L});while(fr[0].t<now-4000)fr.shift();
    x.strokeStyle="#f58a1f";x.lineWidth=4;BONES.forEach(([a,c])=>{x.beginPath();x.moveTo(...L[a]);x.lineTo(...L[c]);x.stroke()});
@@ -373,33 +384,40 @@ function friendsTab() {
     out = D.f.filter(r => r.status === "pending" && r.requester === me.id),
     fr = D.f.filter(r => r.status === "accepted");
   const btn = (act, id, label, cls = "ghost") => `<button class="${cls}" data-act="${act}" data-id="${id}">${label}</button>`;
-  $("#shb").innerHTML = `<label class="lbl" for="shn">Add a friend by username</label>
-  <div class="addrow"><input id="shn" maxlength="20" autocomplete="off" placeholder="username" style="padding:9px;border:1px solid var(--line);border-radius:6px;background:var(--bg);color:var(--ink)"><button id="sha">Send request</button></div><div id="shm" class="small" role="status"></div>
+  $("#shb").innerHTML = `<label class="lbl" for="shn">Find friends</label><input id="shn" maxlength="20" autocomplete="off" placeholder="Start typing a username..." style="width:100%;padding:9px;border:1px solid var(--line);border-radius:6px;background:var(--bg);color:var(--ink)"><div id="shr" aria-live="polite"></div><div id="shm" class="small" role="status"></div>
   ${inc.length ? `<h3>Requests for you</h3>` + inc.map(r => person(r.requester, btn("accept", r.id, "Accept", "alt") + btn("del", r.id, "Decline"))).join("") : ""}
   <h3>Friends</h3>${fr.length ? fr.map(r => person(other(r), btn("del", r.id, "Remove"))).join("") : `<p class="small">No friends yet. Send a request using a friend's username.</p>`}
   ${out.length ? `<h3>Sent requests</h3>` + out.map(r => person(r.addressee, btn("del", r.id, "Cancel"))).join("") : ""}`;
-  $("#sha").onclick = sendRequest;
-  $("#shn").onkeydown = e => { if (e.key === "Enter") sendRequest(); };
+  ALL = null; let tm; $("#shn").oninput = () => { clearTimeout(tm); tm = setTimeout(search, 150); };
   $("#shb").querySelectorAll("[data-act]").forEach(b => b.onclick = async () => {
     b.disabled = true;
     const q = b.dataset.act === "accept" ? sb.from("friendships").update({ status: "accepted" }).eq("id", b.dataset.id) : sb.from("friendships").delete().eq("id", b.dataset.id);
     const { error } = await q; if (error) say(error.message, 1); else render();
   });
 }
-async function sendRequest() {
-  const u = $("#shn").value.trim().toLowerCase();
-  if (!u) return;
-  const { data: t } = await sb.from("profiles").select("user_id").eq("username", u).maybeSingle();
-  if (!t) return say("No player has that username.", 1);
-  if (t.user_id === me.id) return say("That is your own username.", 1);
-  const ex = D.f.find(r => r.requester === t.user_id || r.addressee === t.user_id);
-  if (ex) {
-    if (ex.status === "pending" && ex.addressee === me.id) { await sb.from("friendships").update({ status: "accepted" }).eq("id", ex.id); return render(); }
-    return say(ex.status === "accepted" ? "You are already friends." : "You already sent that request.", 1);
-  }
-  const { error } = await sb.from("friendships").insert({ addressee: t.user_id });
-  if (error) return say(error.message, 1);
-  await render(); say("Request sent to " + u + ".");
+let ALL = null;
+const lev = (a, b) => { const d = Array.from({ length: b.length + 1 }, (_, j) => j); for (let i = 1; i <= a.length; i++) { let p = d[0]; d[0] = i; for (let j = 1; j <= b.length; j++) { const x = d[j]; d[j] = Math.min(d[j] + 1, d[j - 1] + 1, p + (a[i - 1] === b[j - 1] ? 0 : 1)); p = x; } } return d[b.length]; };
+async function search() {
+  const q = $("#shn").value.trim().toLowerCase(), box = $("#shr");
+  if (!box) return;
+  if (!q) { box.innerHTML = ""; return; }
+  ALL = ALL || (await sb.from("profiles").select("*").limit(1000)).data || [];
+  const tol = q.length >= 5 ? 2 : 1;
+  const hits = ALL.filter(p => p.user_id !== me.id).map(p => {
+    const u = p.username, d = Math.min(lev(q, u), lev(q, u.slice(0, q.length)));
+    return { p, score: u.startsWith(q) ? 0 : u.includes(q) ? 1 : (q.length >= 3 && d <= tol) ? 2 + d : 99 };
+  }).filter(x => x.score < 99).sort((a, b) => a.score - b.score || a.p.username.localeCompare(b.p.username)).slice(0, 8);
+  const state = id => { const r = D.f.find(r => r.requester === id || r.addressee === id); return !r ? ["add", "Add friend"] : r.status === "accepted" ? [0, "Friends"] : r.requester === me.id ? [0, "Requested"] : ["acc", "Accept"]; };
+  box.innerHTML = hits.length ? hits.map(({ p }) => {
+    const [act, label] = state(p.user_id);
+    return `<div class="sh-p">${av(p, 44)}<div class="grow"><b>${esc(p.username)}</b></div><div class="acts">${act ? `<button class="${act === "acc" ? "alt" : "ghost"}" data-sa="${act}" data-id="${p.user_id}">${label}</button>` : `<span class="small">${label}</span>`}</div></div>`;
+  }).join("") : `<p class="small">No usernames like "${esc(q)}".</p>`;
+  box.querySelectorAll("[data-sa]").forEach(b => b.onclick = async () => {
+    b.disabled = true; const id = b.dataset.id, r = D.f.find(r => r.requester === id && r.addressee === me.id);
+    const { error } = b.dataset.sa === "add" ? await sb.from("friendships").insert({ addressee: id }) : await sb.from("friendships").update({ status: "accepted" }).eq("id", r.id);
+    if (error) { b.disabled = false; return say(error.code === "23505" ? "Request already exists." : error.message, 1); }
+    const q0 = $("#shn").value; await render(); $("#shn").value = q0; search();
+  });
 }
 </script>
 </body></html>
