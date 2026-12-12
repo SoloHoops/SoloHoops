@@ -60,6 +60,7 @@ select{padding:9px;border:1px solid var(--line);border-radius:6px;background:var
 <label class="lbl" for="pw">Password (6+ characters)</label><input id="pw" type="password" autocomplete="current-password" minlength="6" required><div class="small" id="am" role="alert"></div>
 <div class="btns"><button value="in">Sign in</button><button value="up" class="alt">Create account</button><button value="x" formnovalidate class="ghost">Cancel</button></div></form></dialog>
 <dialog id="sd" class="wide"><div class="hd"><h2>Your stats</h2><button class="ghost" id="sx">Close</button></div><div id="sbody"></div></dialog>
+<footer class="small" style="text-align:center;padding:0 24px 28px">Solo Hoops build v6, 12 Dec 2026</footer>
 <script type="module">
 import {PoseLandmarker,FilesetResolver} from "https://cdn.jsdelivr.net/npm/@mediapipe/tasks-vision@0.10.14/vision_bundle.mjs";
 import {createClient} from "https://cdn.jsdelivr.net/npm/@supabase/supabase-js@2.45.4/+esm";
@@ -214,12 +215,12 @@ function showEx(ex){const[lo,hi]=ex.k?T[ex.k]:[0,0];$("#exv").innerHTML=`${ex.k?
  <div class="panel"><h3>How to do it</h3><ol>${ex.steps.map(t=>`<li>${esc(t)}</li>`).join("")}</ol><label class="lbl" for="ns">Shots in this set</label><select id="ns"><option>5</option><option selected>10</option><option>15</option><option>20</option></select><p class="small">${ex.k?`Target for this exercise: ${lo} to ${hi}. `:""}The app detects a shot when your hand rises from low to clearly above your head with the arm extending, then drops. A shot scoring ${GOAL_SCORE}+ is on target. Movements that do not look like a shot are ignored, and you can remove one that slips through. Film from the side with your whole body in view.</p>
  <button id="cs">Start workout</button><div id="le"></div></div></div><div id="res"></div>
  <div id="wo" hidden><div class="cam"><video id="lv" playsinline muted></video><canvas id="lc"></canvas></div><div class="big" id="ls">--</div><button id="us" disabled>Remove shot</button>
- <div class="wbot"><div id="lcue" class="lcue" role="status" aria-live="polite">Take a shot. Your score appears here and stays until your next shot.</div><div class="small" id="lst"></div><div class="small" id="lst2"></div><div class="goal" id="goal"></div><button id="fs" disabled>End workout</button></div></div>${ex.k?"":'<div id="hist"></div>'}`;$("#cs").onclick=()=>startLive(ex);if(!ex.k)loadHist()}
+ <div class="wbot"><div id="lcue" class="lcue" role="status" aria-live="polite">Take a shot. Your score appears here and stays until your next shot.</div><div class="small" id="lst"></div><div class="small" id="lst2"></div><div class="goal" id="goal"></div><button id="fs" disabled>End workout</button></div></div>${ex.k?"":'<div id="hist"></div>'}`;$("#cs").onclick=()=>startLive(ex).catch(e=>{console.error(e);stopLive();$("#le").innerHTML='<div class="err">'+esc("Could not start the workout: "+e.message)+"</div>";const b=$("#cs");if(b){b.disabled=false;b.textContent="Start workout"}});if(!ex.k)loadHist()}
 async function startLive(ex){const run=++RUN,b=$("#cs");b.disabled=true;$("#le").innerHTML="";
  $("#le").innerHTML='<p class="small">Loading the pose model (first time takes a few seconds)...</p>';try{await init();stream=await navigator.mediaDevices.getUserMedia({video:{facingMode:"user",width:{ideal:960}},audio:false})}
  catch(e){b.disabled=false;$("#le").innerHTML='<div class="err">'+esc(e.name==="NotAllowedError"?"Camera permission was blocked. Allow the camera in your browser and try again.":e.message)+"</div>";return}
  if(run!==RUN)return;$("#le").innerHTML="";openWO();const vid=$("#lv"),cv=$("#lc"),x=cv.getContext("2d"),[lo,hi,tol]=ex.k?T[ex.k]:[0,0,1];vid.srcObject=stream;await vid.play();cv.width=vid.videoWidth;cv.height=vid.videoHeight;b.textContent="Workout in progress";let t0=0,rec=null,chunks=[];
- try{const mt=["video/webm;codecs=vp9","video/webm","video/mp4"].find(q=>MediaRecorder.isTypeSupported(q));rec=new MediaRecorder(stream,mt?{mimeType:mt,videoBitsPerSecond:2500000}:{});rec.ondataavailable=e=>{if(e.data.size)chunks.push(e.data)};rec.start();t0=performance.now()}catch(e){rec=null}
+ try{const mt=["video/webm","video/mp4"].find(q=>MediaRecorder.isTypeSupported(q));rec=new MediaRecorder(stream,mt?{mimeType:mt,videoBitsPerSecond:1200000}:{});rec.ondataavailable=e=>{if(e.data.size)chunks.push(e.data)};rec.start();t0=performance.now()}catch(e){rec=null}
  let fr=[],up=false,pk=0,pf=null,I=null,cool=0,ign=0,S={sc:[],hit:0,ms:{},list:[]};
  const CO=newCoach(),TL=[];
  const stopRec=()=>new Promise(r=>{if(!rec||rec.state==="inactive")return r(null);rec.onstop=()=>r(new Blob(chunks,{type:rec.mimeType||"video/webm"}));rec.stop()});
@@ -230,14 +231,14 @@ async function startLive(ex){const run=++RUN,b=$("#cs");b.disabled=true;$("#le")
   const big=$("#ls");big.textContent=Math.round(f);big.className="big "+band(f);const ck=ex.k||rs[0].k,pr=rs.find(x=>x.k===ck);$("#lcue").textContent=f>=GOAL_SCORE?"On target! "+(ex.k?pr.text:rs[rs.length-1].text):pr.text;
   const bad=rs.filter(x=>x.s<70&&x.k!==ck);$("#lst").textContent=`Overall form ${Math.round(tot)}`+(bad[0]&&f<GOAL_SCORE?" | Also: "+bad[0].text.split(". ")[0]+".":"");goalUI();if(S.sc.length>=NS()){$("#lst").textContent="Workout complete! Saving in 4 seconds. Press Remove shot to undo the last one.";setTimeout(()=>{if(run===RUN&&S.sc.length>=NS())finish()},4000)}};
  $("#ns").onchange=goalUI;$("#fs").onclick=finish;$("#us").onclick=()=>{const l=S.list.pop();if(!l)return;CO.undo();S.sc.pop();if(l.f>=GOAL_SCORE)S.hit--;for(const k in l.q)S.ms[k]-=l.q[k];goalUI();$("#lcue").textContent="Removed. That shot was not counted.";$("#lst").textContent="";$("#ls").textContent="--";$("#ls").className="big"};goalUI();
- (function loop(){if(run!==RUN)return;const p=lm.detectForVideo(vid,TS+=33).landmarks[0];x.clearRect(0,0,cv.width,cv.height);
+ (function loop(){if(run!==RUN)return;try{if(vid.videoWidth&&cv.width!==vid.videoWidth){cv.width=vid.videoWidth;cv.height=vid.videoHeight}const p=lm.detectForVideo(vid,TS+=33).landmarks[0];x.clearRect(0,0,cv.width,cv.height);
   if(p){const L=p.map(q=>[q.x*cv.width,q.y*cv.height]),now=performance.now();fr.push({t:now,L});while(fr[0].t<now-4000)fr.shift();if(rec&&rec.state==="recording")TL.push([Math.round(now-t0),L.map(q=>[Math.round(q[0]),Math.round(q[1])])]);
    x.strokeStyle="#ff4d40";x.lineWidth=4;BONES.forEach(([a,c])=>{x.beginPath();x.moveTo(...L[a]);x.lineTo(...L[c]);x.stroke()});
    const Ic=up?I:J[L[16][1]<L[15][1]?"R":"L"],torso=Math.max(Math.hypot(L[Ic.S][0]-L[Ic.H][0],L[Ic.S][1]-L[Ic.H][1]),1),wy=L[Ic.W][1];
    if(!up){if(now>cool&&wy<L[0][1]-.25*torso){const low=Math.max(...fr.filter(f=>f.t>now-1500).map(f=>f.L[Ic.W][1]));if(low-wy>.9*torso){up=true;I=Ic;pk=wy;pf=fr[fr.length-1]}}}
    else{if(wy<pk){pk=wy;pf=fr[fr.length-1]}if(wy>pk+.3*torso){up=false;cool=now+1500;done()}}
    $("#lst2").textContent=now<ign?"Ignored: that movement did not look like a shot.":up?"Shot in progress...":"Ready. Take your next shot."}
-  else $("#lst2").textContent="Step back so your whole body is in view.";
+  else $("#lst2").textContent="Step back so your whole body is in view."}catch(e){console.error(e);$("#lst2").textContent="Tracking problem: "+e.message}
   requestAnimationFrame(loop)})()}
 async function showGame(){const v=$("#exv"),BK='<p><a href="#">&larr; Back to Solo Hoops</a></p><h2>My Game</h2>';v.innerHTML=BK+'<p class="small">Loading...</p>';let g,e;
  if(user){g=((await sb.from("sessions").select("shots,summary").limit(300)).data||[]).map(r=>({n:r.shots,m:r.summary?.m}));e=(await sb.from("exercise_sessions").select("*").order("created_at",{ascending:false}).limit(100)).data||[]}
