@@ -109,11 +109,11 @@ function analyze(P,hand){const n=P.length,rng=j=>{const y=P.map(p=>p[j][1]);retu
  const ts=P.map(p=>Math.hypot(p[I.S][0]-p[I.H][0],p[I.S][1]-p[I.H][1])).sort((a,b)=>a-b),torso=Math.max(ts[n>>1],1),d=Math.round(FPS*1.5),peaks=[];
  [...wy.keys()].sort((a,b)=>wy[a]-wy[b]).forEach(i=>{if(peaks.some(p=>Math.abs(p-i)<d))return;let mn=1e9,mx=-1e9;
   for(let k=Math.max(0,i-d);k<=Math.min(n-1,i+d);k++){mn=Math.min(mn,wy[k]);mx=Math.max(mx,wy[k])}if(wy[i]<=mn&&mx-wy[i]>=.5*torso)peaks.push(i)});
- const shots=peaks.sort((a,b)=>a-b).map(r=>{const dip=argmin(kn,Math.max(0,r-Math.round(1.2*FPS)),r),set=argmin(el,dip,r),w=P[set][I.W],e=P[set][I.E],sh=P[r][I.S],hp=P[r][I.H];
+ const CO=newCoach(),shots=peaks.sort((a,b)=>a-b).map(r=>{const dip=argmin(kn,Math.max(0,r-Math.round(1.2*FPS)),r),set=argmin(el,dip,r),w=P[set][I.W],e=P[set][I.E],sh=P[r][I.S],hp=P[r][I.H];
   const m={set_elbow:el[set],forearm_tilt:Math.atan2(Math.abs(w[0]-e[0]),-(w[1]-e[1]))*180/Math.PI,knee_min:kn[dip],release_elbow:el[r],
    release_height:(P[r][0][1]-P[r][I.W][1])/torso,torso_lean:Math.atan2(Math.abs(sh[0]-hp[0]),Math.abs(sh[1]-hp[1]))*180/Math.PI};
-  let tot=0;const rows=[],cues=[];for(const k in T){const[lo,hi,tol,wt,label,c]=T[k],s=sc(m[k],lo,hi,tol);tot+=s*wt;rows.push({key:k,label,value:m[k],s});
-   if(s<70){const q=m[k]<lo?"low":"high";if(c[q])cues.push(c[q])}}
+  let tot=0;const rows=[],cues=[],q={};for(const k in T){const[lo,hi,tol,wt,label]=T[k],s=sc(m[k],lo,hi,tol);tot+=s*wt;q[k]=s;rows.push({key:k,label,value:m[k],s})}
+  const fb=CO.shot(m,q);fb.filter(x=>x.s<70).forEach(x=>cues.push(x.text));if(!cues.length)cues.push(fb[fb.length-1].text);
   return{dip,set,release:r,rows,cues,score:tot,m}});
  return{side,shots}}
 function summarize(shots){const a=avg(shots.map(s=>s.score));if(shots.length<3)return{overall:a};
@@ -199,7 +199,7 @@ const GOAL_SCORE=80,GOAL_SHOTS=5,loc=k=>{try{return JSON.parse(localStorage.getI
  store=(k,o)=>{try{const a=loc(k);a.push(o);localStorage.setItem(k,JSON.stringify(a.slice(-200)))}catch(e){}};
 function shotMetrics(P,I){const r=P.length-1,kn=P.map(p=>ang(p[I.H],p[I.K],p[I.A])),el=P.map(p=>ang(p[I.S],p[I.E],p[I.W])),dip=argmin(kn,0,r),set=argmin(el,dip,r),
  torso=Math.max(Math.hypot(P[r][I.S][0]-P[r][I.H][0],P[r][I.S][1]-P[r][I.H][1]),1),w=P[set][I.W],e=P[set][I.E],sh=P[r][I.S],hp=P[r][I.H];
- return{set_elbow:el[set],forearm_tilt:Math.atan2(Math.abs(w[0]-e[0]),-(w[1]-e[1]))*180/Math.PI,knee_min:kn[dip],release_elbow:el[r],release_height:(P[r][0][1]-P[r][I.W][1])/torso,torso_lean:Math.atan2(Math.abs(sh[0]-hp[0]),Math.abs(sh[1]-hp[1]))*180/Math.PI}}
+ return{set_elbow:el[set],forearm_tilt:Math.atan2(Math.abs(w[0]-e[0]),-(w[1]-e[1]))*180/Math.PI,knee_min:kn[dip],release_elbow:el[r],release_height:(P[r][0][1]-P[r][I.W][1])/torso,torso_lean:Math.atan2(Math.abs(sh[0]-hp[0]),Math.abs(sh[1]-hp[1]))*180/Math.PI,_i:[dip,set,r]}}
 async function freeResult(d){const n=d.sc.length,m={};for(const k in d.ms)m[k]=Math.round(d.ms[k]/n);const av=avg(d.sc),nm=k=>T[k][4].replace(/ \(.*\)/,""),list=Object.keys(T).map(k=>({k,s:m[k]})).sort((a,b)=>b.s-a.s),weak=list.filter(x=>x.s<90).slice(-3).reverse();
  $("#res").innerHTML=`<div class="panel"><h3><span>Set complete</span><span>${Math.round(av)}/100</span></h3><p class="small">${n} shots | ${d.hit} scored ${GOAL_SCORE}+ | best ${Math.round(Math.max(...d.sc))}</p>`+
   list.map(x=>`<div class="gm"><span>${esc(nm(x.k))}</span><span class="t"><i class="${band(x.s)}" style="width:${x.s}%"></i></span><b>${x.s}</b></div>`).join("")+`<h3 style="margin-top:14px">Your training plan</h3>`+
@@ -219,16 +219,19 @@ async function startLive(ex){const run=++RUN,b=$("#cs");b.disabled=true;$("#le")
  $("#le").innerHTML='<p class="small">Loading the pose model (first time takes a few seconds)...</p>';try{await init();stream=await navigator.mediaDevices.getUserMedia({video:{facingMode:"user",width:{ideal:960}},audio:false})}
  catch(e){b.disabled=false;$("#le").innerHTML='<div class="err">'+esc(e.name==="NotAllowedError"?"Camera permission was blocked. Allow the camera in your browser and try again.":e.message)+"</div>";return}
  if(run!==RUN)return;$("#le").innerHTML="";openWO();const vid=$("#lv"),cv=$("#lc"),x=cv.getContext("2d"),[lo,hi,tol]=ex.k?T[ex.k]:[0,0,1];vid.srcObject=stream;await vid.play();cv.width=vid.videoWidth;cv.height=vid.videoHeight;b.textContent="Workout in progress";
+ try{const mt=["video/webm;codecs=vp9","video/webm","video/mp4"].find(q=>MediaRecorder.isTypeSupported(q));rec=new MediaRecorder(stream,mt?{mimeType:mt,videoBitsPerSecond:2500000}:{});rec.ondataavailable=e=>{if(e.data.size)chunks.push(e.data)};rec.start();t0=performance.now()}catch(e){rec=null}
  let fr=[],up=false,pk=0,pf=null,I=null,cool=0,ign=0,S={sc:[],hit:0,ms:{},list:[]};
+ const CO=newCoach(),TL=[];let t0=0,rec=null,chunks=[];
+ const stopRec=()=>new Promise(r=>{if(!rec||rec.state==="inactive")return r(null);rec.onstop=()=>r(new Blob(chunks,{type:rec.mimeType||"video/webm"}));rec.stop()});
  const NS=()=>+$("#ns").value,goalUI=()=>{const N=NS();$("#goal").innerHTML=`<div class="dots">${[...Array(N)].map((_,i)=>`<i class="${i<S.sc.length?"on":""}"></i>`).join("")}</div><div class="small">Shot ${S.sc.length} of ${N} | ${S.hit} scored ${GOAL_SCORE}+${S.sc.length?" | Scores: "+S.sc.slice(-6).map(v=>Math.round(v)).join(", "):""}</div>`;$("#fs").disabled=!S.sc.length;$("#us").disabled=!S.sc.length};
- const finish=async()=>{if(!S.sc.length){stopLive();vid.srcObject=null;b.disabled=false;b.textContent="Start workout";return}const d=S,n=d.sc.length;S={sc:[],hit:0,ms:{},list:[]};stopLive();vid.srcObject=null;x.clearRect(0,0,cv.width,cv.height);b.disabled=false;b.textContent="Start another workout";goalUI();if(ex.k){await saveEx(ex,d);$("#le").innerHTML=`<p class="ok">Set saved: ${d.hit} of ${n} shots on target. Press Start another workout to go again.</p>`}else await freeResult(d)};
- const done=()=>{if(S.sc.length>=NS())return;const i=fr.indexOf(pf);if(i<0)return;const P=fr.filter((f,j)=>j<=i&&f.t>=pf.t-1200).map(f=>f.L);if(P.length<6)return;const m=shotMetrics(P,I);if(m.release_elbow<140||m.release_height<.15){ign=performance.now()+2500;return}const qs={};let f=0,tot=0;
-  for(const k in T){const q=sc(m[k],T[k][0],T[k][1],T[k][2]);tot+=q*T[k][3];S.ms[k]=(S.ms[k]||0)+q;qs[k]=q}f=ex.k?sc(m[ex.k],lo,hi,tol):tot;S.sc.push(f);S.list.push({f,q:qs});if(f>=GOAL_SCORE)S.hit++;
-  const big=$("#ls");big.textContent=Math.round(f);big.className="big "+band(f);const ck=ex.k||Object.keys(T).sort((a,b)=>qs[a]-qs[b])[0];$("#lcue").textContent=f>=GOAL_SCORE?"On target! Nice shot.":(T[ck][5][m[ck]<T[ck][0]?"low":"high"]||"Keep working on your form.");
-  $("#lst").textContent=`Overall form on that shot: ${Math.round(tot)}`;goalUI();if(S.sc.length>=NS()){$("#lst").textContent="Workout complete! Saving in 4 seconds. Press Remove shot to undo the last one.";setTimeout(()=>{if(run===RUN&&S.sc.length>=NS())finish()},4000)}};
- $("#ns").onchange=goalUI;$("#fs").onclick=finish;$("#us").onclick=()=>{const l=S.list.pop();if(!l)return;S.sc.pop();if(l.f>=GOAL_SCORE)S.hit--;for(const k in l.q)S.ms[k]-=l.q[k];goalUI();$("#lcue").textContent="Removed. That shot was not counted.";$("#lst").textContent="";$("#ls").textContent="--";$("#ls").className="big"};goalUI();
+ const finish=async()=>{const blob=await stopRec();if(!S.sc.length){stopLive();vid.srcObject=null;b.disabled=false;b.textContent="Start workout";return}const d=S,n=d.sc.length;S={sc:[],hit:0,ms:{},list:[]};stopLive();vid.srcObject=null;x.clearRect(0,0,cv.width,cv.height);b.disabled=false;b.textContent="Start another workout";goalUI();if(ex.k){await saveEx(ex,d);$("#le").innerHTML=`<p class="ok">Set saved: ${d.hit} of ${n} shots on target. Press Start another workout to go again.</p>`}else await freeResult(d);showReplay(d,blob,TL,cv.width,cv.height,I);if(ex.k)$("#res").scrollIntoView({behavior:"smooth"})};
+ const done=()=>{if(S.sc.length>=NS())return;const i=fr.indexOf(pf);if(i<0)return;const Wf=fr.filter((f,j)=>j<=i&&f.t>=pf.t-1200),P=Wf.map(f=>f.L);if(P.length<6)return;const m=shotMetrics(P,I);if(m.release_elbow<140||m.release_height<.15){ign=performance.now()+2500;return}const qs={};let f=0,tot=0;
+  for(const k in T){const q=sc(m[k],T[k][0],T[k][1],T[k][2]);tot+=q*T[k][3];S.ms[k]=(S.ms[k]||0)+q;qs[k]=q}f=ex.k?sc(m[ex.k],lo,hi,tol):tot;S.sc.push(f);const rs=CO.shot(m,qs);S.list.push({f,q:qs,m,fb:rs,tot,tm:m._i.map(j=>Wf[j].t-t0)});if(f>=GOAL_SCORE)S.hit++;
+  const big=$("#ls");big.textContent=Math.round(f);big.className="big "+band(f);const ck=ex.k||rs[0].k,pr=rs.find(x=>x.k===ck);$("#lcue").textContent=f>=GOAL_SCORE?"On target! "+(ex.k?pr.text:rs[rs.length-1].text):pr.text;
+  const bad=rs.filter(x=>x.s<70&&x.k!==ck);$("#lst").textContent=`Overall form ${Math.round(tot)}`+(bad[0]&&f<GOAL_SCORE?" | Also: "+bad[0].text.split(". ")[0]+".":"");goalUI();if(S.sc.length>=NS()){$("#lst").textContent="Workout complete! Saving in 4 seconds. Press Remove shot to undo the last one.";setTimeout(()=>{if(run===RUN&&S.sc.length>=NS())finish()},4000)}};
+ $("#ns").onchange=goalUI;$("#fs").onclick=finish;$("#us").onclick=()=>{const l=S.list.pop();if(!l)return;CO.undo();S.sc.pop();if(l.f>=GOAL_SCORE)S.hit--;for(const k in l.q)S.ms[k]-=l.q[k];goalUI();$("#lcue").textContent="Removed. That shot was not counted.";$("#lst").textContent="";$("#ls").textContent="--";$("#ls").className="big"};goalUI();
  (function loop(){if(run!==RUN)return;const p=lm.detectForVideo(vid,TS+=33).landmarks[0];x.clearRect(0,0,cv.width,cv.height);
-  if(p){const L=p.map(q=>[q.x*cv.width,q.y*cv.height]),now=performance.now();fr.push({t:now,L});while(fr[0].t<now-4000)fr.shift();
+  if(p){const L=p.map(q=>[q.x*cv.width,q.y*cv.height]),now=performance.now();fr.push({t:now,L});while(fr[0].t<now-4000)fr.shift();if(rec&&rec.state==="recording")TL.push([Math.round(now-t0),L.map(q=>[Math.round(q[0]),Math.round(q[1])])]);
    x.strokeStyle="#ff4d40";x.lineWidth=4;BONES.forEach(([a,c])=>{x.beginPath();x.moveTo(...L[a]);x.lineTo(...L[c]);x.stroke()});
    const Ic=up?I:J[L[16][1]<L[15][1]?"R":"L"],torso=Math.max(Math.hypot(L[Ic.S][0]-L[Ic.H][0],L[Ic.S][1]-L[Ic.H][1]),1),wy=L[Ic.W][1];
    if(!up){if(now>cool&&wy<L[0][1]-.25*torso){const low=Math.max(...fr.filter(f=>f.t>now-1500).map(f=>f.L[Ic.W][1]));if(low-wy>.9*torso){up=true;I=Ic;pk=wy;pf=fr[fr.length-1]}}}
@@ -245,6 +248,59 @@ async function showGame(){const v=$("#exv"),BK='<p><a href="#">&larr; Back to So
   list.map(q=>`<div class="gm"><span>${esc(nm(q.k))}</span><span class="t"><i class="${band(q.s)}" style="width:${q.s}%"></i></span><b>${Math.round(q.s)}</b></div>`).join("")+
   `<p><b>Strongest:</b> ${esc(nm(list[0].k))}. <b>Needs the most work:</b> ${esc(nm(weak.k))}. <a href="#ex-${EX.find(q=>q.k===weak.k).id}">Train it now</a></p></div>`:'<div class="panel"><p>No data yet. Grade a video or finish an exercise set and your strengths and weaknesses will appear here.</p></div>')+
   `<div class="panel"><h3>Saved exercises</h3>`+(e.length?e.map(r=>{const q=EX.find(z=>z.id===r.exercise);return `<div class="row2"><span>${new Date(r.created_at).toLocaleDateString()}</span><span>${esc(q?q.name:r.exercise)}: ${r.on_target}/${r.goal} on target</span><b>${Math.round(r.avg)}</b></div>`}).join(""):'<p class="small">None yet. Open an exercise from your training plan.</p>')+"</div>"+(user?"":'<p class="small">Sign in to keep your game on every device. Without an account it is saved only in this browser.</p>')}
+const fmt=(k,v)=>k==="release_height"?Math.round(v*100)+"%":Math.round(v)+"\u00b0";
+const FB={
+ set_elbow:{
+  low:["Elbow folded to {v} at the set point, {g} tighter than the {lo} to {hi} zone. Open it and point the forearm up.","Your set point is cramped at {v}. Give the ball room, elbow under it, like an L and not a V.","At {v} the elbow is bunched up. Lift the ball a little away from your chest before you push."],
+  high:["Elbow opened to {v} at the set point, {g} past the zone. Keep the ball closer and bend toward 90.","The arm was already unfolding at {v} before the shot. Pause in a tight L-shape, then push.","A set point of {v} is too straight. Think ball in, elbow down, then fire."],
+  ok:["Set point elbow at {v}, right in the zone.","Clean L-shape at the set point ({v}). Repeat that.","Elbow at {v} on the set point. Exactly where you want it."]},
+ forearm_tilt:{
+  high:["Forearm leaned {v} off vertical at the set point. Stack the wrist over the elbow and the elbow under the ball.","Your forearm drifted {v} away from straight up. Picture a pole from elbow to wrist pointing at the ceiling.","With {v} of tilt the ball starts off line. Line the elbow up with the rim and keep the forearm tall."],
+  ok:["Forearm nearly vertical ({v}). Good alignment.","Wrist stacked over the elbow ({v} of tilt). Nice.","Straight-up forearm at the set point, only {v} off."]},
+ knee_min:{
+  low:["Dip was too deep at {v}, {g} below the {lo} to {hi} zone. A shallower bend keeps your rhythm quick.","You sank to {v} at the bottom. A quarter squat lets the shot flow up instead of out of a hole.","At {v} the knees folded too far. Load, don't squat."],
+  high:["Barely any knee bend ({v}), {g} short of the zone. Load your legs so the power comes from the ground.","Dip of only {v}. Sink into the shot a little more to get your legs involved.","Legs stayed stiff at {v}. Bend into a quarter squat before you rise."],
+  ok:["Knee dip at {v}, a good loading depth.","Nice leg load ({v} at the dip).","Dip of {v} is right in the zone."]},
+ release_elbow:{
+  low:["Arm stopped at {v} at release, {g} short of fully straight. Finish by reaching up and out at the rim.","You released with the elbow still bent ({v}). Extend all the way and hold the follow-through.","The arm cut off early at {v}. Snap the wrist and finish tall with a straight arm."],
+  ok:["Full extension at release ({v}). Great follow-through.","Arm finished straight ({v}). Nice.","Elbow at {v} on release, fully extended."]},
+ release_height:{
+  low:["Release was only {v} of a torso above your head, short of the {lo} target. Get the ball up higher before you let go.","Low release point: {v} above the head, {g} under target. Lift the ball over your forehead, not in front of it.","The ball left low, only {v} of a torso above your head. Shoot over the top of your head."],
+  ok:["High release ({v} of a torso above the head). Good.","Ball released high, {v} above your head. Nice arc.","Release height of {v}, right where it should be."]},
+ torso_lean:{
+  high:["Leaning {v} at release, {g} over the {hi} limit. Stay tall and land balanced.","Your body tilted {v} off vertical on release. Keep your chest over your hips.","At {v} of lean you are fading. Jump straight up and land where you took off."],
+  ok:["Balanced and tall at release ({v} of lean).","Torso nearly upright ({v} lean). Solid.","Only {v} of lean at release. Great balance."]}};
+const FBX=["{v} is outside the target of {lo} to {hi}."],VC={};
+function newCoach(){const H=[];return{
+ shot(m,q){const out=Object.keys(T).map(k=>{const[lo,hi]=T[k],v=m[k],dir=v<lo?"low":v>hi?"high":"ok",pool=FB[k][dir]||FBX,id=k+dir,
+   i=VC[id]==null?Math.floor(Math.random()*pool.length):(VC[id]+1)%pool.length;VC[id]=i;const g=dir==="low"?lo-v:dir==="high"?v-hi:0;
+   let tx=pool[i].replace(/\{v\}/g,fmt(k,v)).replace(/\{g\}/g,fmt(k,g)).replace(/\{lo\}/g,fmt(k,lo)).replace(/\{hi\}/g,fmt(k,hi));
+   const p=H.length?H[H.length-1][k]:null;let n=0;for(let j=H.length-1;j>=0&&H[j][k]<70;j--)n++;
+   if(q[k]<70){if(p!=null&&p<70)tx+=q[k]-p>=10?" Better than your last shot, keep it going.":n>=2?" That is "+(n+1)+" shots in a row with this one, so slow down and fix only this.":" Same issue as your last shot."}
+   else if(p!=null&&p<70)tx+=dir==="ok"?" Fixed from your last shot, nice.":" Much closer than your last shot.";
+   return{k,s:q[k],dir,text:tx}}).sort((a,b)=>a.s-b.s);H.push(q);return out},undo(){H.pop()}}}
+let RURL=null,RL=0;
+function showReplay(d,blob,TL,W,H,I){const box=$("#res"),sh=d.list;if(!box||!sh.length)return;$("#rp")?.remove();if(RURL){URL.revokeObjectURL(RURL);RURL=null}const me=++RL;
+ const has=!!blob&&blob.size>0&&TL.length>10&&W>0;if(has)RURL=URL.createObjectURL(blob);const lbl=k=>T[k][4].replace(/ \(.*\)/,"");
+ box.insertAdjacentHTML("beforeend",`<div class="panel" id="rp"><h3><span>Replay and analysis</span><span class="small">Stays in this tab, never uploaded</span></h3>`+
+  (has?`<div class="vw"><video id="rv" src="${RURL}" playsinline controls></video><canvas id="rc"></canvas></div><div class="jump"><span class="small" style="align-self:center">Speed</span><button class="ghost rs" data-r="1">1x</button><button class="ghost rs" data-r="0.5">0.5x</button><button class="ghost rs" data-r="0.25">0.25x</button></div>`:'<p class="small">This browser could not record the replay video, but your shot analysis is below.</p>')+
+  `<div class="jump">${sh.map((s,i)=>`<button class="ghost rj" data-i="${i}">Shot ${i+1} (${Math.round(s.f)})</button>`).join("")}</div><div id="rcard" class="fix" aria-live="polite"></div></div>`);
+ const rv=$("#rv"),card=i=>{const s=sh[i],bad=s.fb.filter(x=>x.s<75);$("#rcard").innerHTML=`<b>Shot ${i+1}: ${Math.round(s.f)}/100</b>`+
+  s.fb.map(x=>`<div class="row"><span>${esc(lbl(x.k))}</span><span>${esc(fmt(x.k,s.m[x.k]))}</span><span class="t"><i class="${band(x.s)}" style="width:${x.s}%"></i></span></div>`).join("")+
+  `<ul class="cue">${(bad.length?bad:[s.fb[s.fb.length-1]]).map(x=>`<li>${esc(x.text)}</li>`).join("")}</ul>`};
+ let cur=0;card(0);
+ box.querySelectorAll(".rj").forEach(b=>b.onclick=()=>{const i=+b.dataset.i;if(rv){rv.currentTime=Math.max(0,(sh[i].tm[0]-900)/1000);rv.play()}cur=i;card(i)});
+ box.querySelectorAll(".rs").forEach(b=>b.onclick=()=>{if(rv)rv.playbackRate=+b.dataset.r});
+ if(!has)return;const rc=$("#rc"),cx=rc.getContext("2d");rc.width=W;rc.height=H;
+ rv.onloadedmetadata=()=>{if(rv.duration===Infinity){rv.currentTime=1e101;rv.ontimeupdate=()=>{rv.ontimeupdate=null;rv.currentTime=0}}};
+ const txt=(s,x,y)=>{cx.lineWidth=4;cx.strokeStyle="#000";cx.strokeText(s,x,y);cx.fillStyle="#fff";cx.fillText(s,x,y)};
+ (function loop(){if(me!==RL||!rv.isConnected)return;cx.clearRect(0,0,W,H);const t=rv.currentTime*1000;let a=0,z=TL.length-1;while(a<z){const md=(a+z)>>1;TL[md][0]<t?a=md+1:z=md}
+  const f=TL[a];if(f&&Math.abs(f[0]-t)<250){const L=f[1],fs=Math.max(16,Math.round(W/36));cx.font=`700 ${fs}px system-ui`;cx.strokeStyle="#ff4d40";cx.lineWidth=Math.max(3,W/220);
+   BONES.forEach(([p,q])=>{cx.beginPath();cx.moveTo(...L[p]);cx.lineTo(...L[q]);cx.stroke()});
+   txt(Math.round(ang(L[I.S],L[I.E],L[I.W]))+"\u00b0",L[I.E][0]+fs*.6,L[I.E][1]);txt(Math.round(ang(L[I.H],L[I.K],L[I.A]))+"\u00b0",L[I.K][0]+fs*.6,L[I.K][1]);
+   sh.forEach((s,i)=>[["Dip",I.K],["Set point",I.E],["Release",I.W]].forEach(([n,j],p)=>{if(Math.abs(t-s.tm[p])<130){cx.strokeStyle="#ffd23f";cx.lineWidth=Math.max(4,W/160);cx.beginPath();cx.arc(L[j][0],L[j][1],W/45,0,6.3);cx.stroke();txt(`Shot ${i+1}: ${n}`,16,fs+10)}}))}
+  let b=0;sh.forEach((s,i)=>{if(Math.abs(s.tm[2]-t)<Math.abs(sh[b].tm[2]-t))b=i});if(b!==cur){cur=b;card(b)}
+  requestAnimationFrame(loop)})()}
 function route(){const h=location.hash,m=h.match(/^#ex-(.+)$/),ex=m&&EX.find(e=>e.id===m[1]);stopLive();if(ex)showEx(ex);else if(h==="#game")showGame();else showEx(FREE);scrollTo(0,0)}
 addEventListener("hashchange",route);
 refreshUser();renderStreak();route();
